@@ -15,6 +15,8 @@
 */
 package nl.littlerobots.vcu.plugin
 
+import nl.littlerobots.vcu.VersionCatalogParser
+import nl.littlerobots.vcu.plugin.resolver.DependencyResolver
 import nl.littlerobots.vcu.plugin.resolver.VersionSelectors
 import org.gradle.api.GradleException
 import org.gradle.api.Plugin
@@ -126,11 +128,43 @@ class VersionCatalogUpdatePlugin : Plugin<Project> {
             task.sortByKey.set(versionCatalogConfig.sortByKey)
             task.groupVersionRefs.set(versionCatalogConfig.groupVersionRefs)
             task.catalogFile.set(versionCatalogConfig.catalogFile.asFile)
-            task.notCompatibleWithConfigurationCache("Uses project")
             task.outputs.upToDateWhen { false }
-            val versionSelector = versionCatalogConfig.versionSelector.orElse(extension.versionSelector)
-                .orElse(VersionSelectors.PREFER_STABLE)
-            task.versionSelector.set(versionSelector)
+        }
+
+        project.afterEvaluate {
+            val versionSelector = when {
+                versionCatalogConfig.versionSelector.isPresent -> versionCatalogConfig.versionSelector.get()
+                extension.versionSelector.isPresent -> extension.versionSelector.get()
+                else -> VersionSelectors.PREFER_STABLE
+            }
+            val catalogFile = versionCatalogConfig.catalogFile.get()
+            if (!catalogFile.asFile.exists()) return@afterEvaluate
+
+            val catalogText = project.providers.fileContents(catalogFile).asText.get()
+            val currentCatalog = VersionCatalogParser().parse(catalogText.byteInputStream())
+            val currentLibraryConfiguration = project.configurations.detachedConfiguration()
+            val libraryConfiguration = project.configurations.detachedConfiguration()
+            val currentPluginConfiguration = project.buildscript.configurations.detachedConfiguration()
+            val pluginConfiguration = project.buildscript.configurations.detachedConfiguration()
+
+            val acceptedVersions = DependencyResolver().configureCatalogConfigurations(
+                currentCatalog,
+                currentLibraryConfiguration,
+                libraryConfiguration,
+                currentPluginConfiguration,
+                pluginConfiguration,
+                project.dependencies,
+                versionSelector
+            )
+
+            catalogUpdatesTask.configure { configuredTask ->
+                configuredTask.currentLibraryResolution = currentLibraryConfiguration.incoming.resolutionResult.rootComponent
+                configuredTask.libraryResolution = libraryConfiguration.incoming.resolutionResult.rootComponent
+                configuredTask.currentPluginResolution = currentPluginConfiguration.incoming.resolutionResult.rootComponent
+                configuredTask.pluginResolution = pluginConfiguration.incoming.resolutionResult.rootComponent
+                configuredTask.acceptedLibraryVersions = project.provider { acceptedVersions.first.toMap() }
+                configuredTask.acceptedPluginVersions = project.provider { acceptedVersions.second.toMap() }
+            }
         }
     }
 }

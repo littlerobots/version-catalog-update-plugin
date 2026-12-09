@@ -1628,12 +1628,31 @@ class VersionCatalogUpdatePluginTest {
 
         val result = GradleRunner.create()
             .withProjectDir(tempDir.root)
-            .withArguments("versionCatalogUpdate", "--check")
+            .withArguments("versionCatalogUpdate", "--check", "--configuration-cache", "--warning-mode", "all")
             .withPluginClasspath()
             .withDebug(true)
             .buildAndFail()
 
-        assertTrue(
+        val repeatedResult = GradleRunner.create()
+            .withProjectDir(tempDir.root)
+            .withArguments("versionCatalogUpdate", "--check", "--configuration-cache", "--warning-mode", "all")
+            .withPluginClasspath()
+            .withDebug(true)
+            .buildAndFail()
+
+        val withoutConfigurationCacheResult = GradleRunner.create()
+            .withProjectDir(tempDir.root)
+            .withArguments("versionCatalogUpdate", "--check", "--warning-mode", "all", "-Dorg.gradle.configuration-cache=false")
+            .withPluginClasspath()
+            .withDebug(true)
+            .buildAndFail()
+
+        assertTrue(repeatedResult.output, repeatedResult.output.contains("Reusing configuration cache"))
+        assertFalse(result.output, result.output.contains("Invocation of Task.project at execution time has been deprecated"))
+        assertFalse(repeatedResult.output, repeatedResult.output.contains("Invocation of Task.project at execution time has been deprecated"))
+        assertFalse(withoutConfigurationCacheResult.output, withoutConfigurationCacheResult.output.contains("Invocation of Task.project at execution time has been deprecated"))
+
+        assertTrue(result.output,
             result.output.contains(
                 """
             There are libraries that could be updated:
