@@ -29,8 +29,8 @@ internal const val EXTENSION_NAME = "versionCatalogUpdate"
 
 class VersionCatalogUpdatePlugin : Plugin<Project> {
     override fun apply(project: Project) {
-        if (GradleVersion.current() < GradleVersion.version("7.2")) {
-            throw GradleException("Gradle 7.2 or greater is required for this plugin")
+        if (GradleVersion.current() < GradleVersion.version("7.4")) {
+            throw GradleException("Gradle 7.4 or greater is required for this plugin")
         }
 
         if (project != project.rootProject) {
@@ -147,7 +147,7 @@ class VersionCatalogUpdatePlugin : Plugin<Project> {
             val currentPluginConfiguration = project.buildscript.configurations.detachedConfiguration()
             val pluginConfiguration = project.buildscript.configurations.detachedConfiguration()
 
-            val acceptedVersions = DependencyResolver().configureCatalogConfigurations(
+            val acceptedVersions = DependencyResolver().resolveCatalogConfigurations(
                 currentCatalog,
                 currentLibraryConfiguration,
                 libraryConfiguration,

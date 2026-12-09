@@ -5,7 +5,7 @@
 This plugin helps to keep the versions in a Gradle [version catalog toml file](https://docs.gradle.org/current/userguide/platforms.html) up to date.
 
 # Getting started
-This plugin requires Gradle 7.2 or up. [Version catalogs](https://docs.gradle.org/current/userguide/platforms.html) are a Gradle incubating feature for versions lower than 7.4, check out the documentation on how to enable this feature for those versions.
+This plugin requires Gradle 7.4 or newer. Gradle 7.4 introduced the provider-based `ResolutionResult.rootComponent` API used by this plugin to defer dependency resolution until the update task runs.
 
 The version catalog plugin is hosted on the [Gradle Plugin portal](https://plugins.gradle.org/plugin/nl.littlerobots.version-catalog-update) and Maven Central. [Snapshots](#snapshot-versions) are only published to Maven Central. To use Maven Central, be sure to include
 it in your plugin repositories, for example in `settings.gradle`:

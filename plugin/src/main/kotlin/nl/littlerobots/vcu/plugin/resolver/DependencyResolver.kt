@@ -36,7 +36,7 @@ import org.gradle.api.artifacts.dsl.DependencyHandler
 import java.util.concurrent.TimeUnit
 
 internal class DependencyResolver {
-    internal fun configureCatalogConfigurations(
+    internal fun resolveCatalogConfigurations(
         versionCatalog: VersionCatalog,
         currentLibraryConfiguration: Configuration,
         libraryConfiguration: Configuration,
