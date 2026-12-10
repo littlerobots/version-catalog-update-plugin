@@ -1632,7 +1632,8 @@ class VersionCatalogUpdatePluginTest {
             .withPluginClasspath()
             .buildAndFail()
 
-        assertTrue(result.output,
+        assertTrue(
+            result.output,
             result.output.contains(
                 """
             There are libraries that could be updated:
