@@ -1630,10 +1630,10 @@ class VersionCatalogUpdatePluginTest {
             .withProjectDir(tempDir.root)
             .withArguments("versionCatalogUpdate", "--check")
             .withPluginClasspath()
-            .withDebug(true)
             .buildAndFail()
 
         assertTrue(
+            result.output,
             result.output.contains(
                 """
             There are libraries that could be updated:
@@ -1645,6 +1645,69 @@ class VersionCatalogUpdatePluginTest {
                 """.trimIndent()
             )
         )
+    }
+
+    @Test
+    fun `configuration cache is reusable and task project warning is absent`() {
+        val m2 = File(javaClass.getResource("/m2/m2.txt")!!.file).absoluteFile.parent
+
+        buildFile.writeText(
+            """
+            buildscript {
+                repositories {
+                    maven { url = uri("$m2") }
+                }
+            }
+            plugins {
+                id "nl.littlerobots.version-catalog-update"
+            }
+            repositories {
+                maven { url = uri("$m2") }
+            }
+            """.trimIndent()
+        )
+
+        val tomlFile = File(tempDir.root, "gradle/libs.versions.toml")
+        File(tempDir.root, "gradle").mkdir()
+        tomlFile.writeText(
+            """
+            [versions]
+            activity-compose = "1.4.0"
+
+            [libraries]
+            test = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+            """.trimIndent()
+        )
+
+        val cachedArguments = arrayOf(
+            "versionCatalogUpdate", "--check", "--configuration-cache", "--warning-mode", "all"
+        )
+        val firstResult = GradleRunner.create()
+            .withProjectDir(tempDir.root)
+            .withArguments(*cachedArguments)
+            .withPluginClasspath()
+            .buildAndFail()
+        val repeatedResult = GradleRunner.create()
+            .withProjectDir(tempDir.root)
+            .withArguments(*cachedArguments)
+            .withPluginClasspath()
+            .buildAndFail()
+        val withoutConfigurationCacheResult = GradleRunner.create()
+            .withProjectDir(tempDir.root)
+            .withArguments(
+                "versionCatalogUpdate", "--check", "--warning-mode", "all",
+                "-Dorg.gradle.configuration-cache=false"
+            )
+            .withPluginClasspath()
+            .buildAndFail()
+
+        assertTrue(repeatedResult.output, repeatedResult.output.contains("Reusing configuration cache"))
+        listOf(firstResult, repeatedResult, withoutConfigurationCacheResult).forEach { result ->
+            assertFalse(
+                result.output,
+                result.output.contains("Invocation of Task.project at execution time has been deprecated")
+            )
+        }
     }
 
     @Test

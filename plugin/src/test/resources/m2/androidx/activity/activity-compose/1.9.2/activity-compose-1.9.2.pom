@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>androidx.activity</groupId>
+  <artifactId>activity-compose</artifactId>
+  <version>1.9.2</version>
+  <packaging>aar</packaging>
+</project>

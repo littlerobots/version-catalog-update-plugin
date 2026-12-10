@@ -28,10 +28,188 @@ import org.gradle.api.artifacts.ModuleIdentifier
 import org.gradle.api.artifacts.ModuleVersionIdentifier
 import org.gradle.api.artifacts.ResolvedDependency
 import org.gradle.api.artifacts.UnresolvedDependency
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.api.artifacts.dsl.DependencyHandler
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
+import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 import java.util.concurrent.TimeUnit
 
 internal class DependencyResolver {
+    internal fun resolveCatalogConfigurations(
+        versionCatalog: VersionCatalog,
+        currentLibraryConfiguration: Configuration,
+        libraryConfiguration: Configuration,
+        currentPluginConfiguration: Configuration,
+        pluginConfiguration: Configuration,
+        dependencyHandler: DependencyHandler,
+        moduleVersionSelector: ModuleVersionSelector
+    ): Pair<MutableMap<String, String>, MutableMap<String, String>> {
+        val resolvedCatalog = versionCatalog.resolveVersions()
+        val currentVersions = buildMap<Dependency, String> {
+            resolvedCatalog.libraries.values.forEach { library ->
+                when (val version = library.version) {
+                    is VersionDefinition.Simple -> put(Dependency(library.module), version.version)
+                    is VersionDefinition.Condition -> {
+                        val version = version.definition["prefer"] as? String
+                            ?: version.definition["strictly"] as? String
+                            ?: version.definition["require"] as? String
+                        if (version != null && !version.contains("+") && !version.contains("[")) {
+                            put(Dependency(library.module), version)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+            resolvedCatalog.plugins.values.forEach { plugin ->
+                when (val version = plugin.version) {
+                    is VersionDefinition.Simple -> put(Dependency("${plugin.id}:${plugin.id}.gradle.plugin"), version.version)
+                    is VersionDefinition.Condition -> {
+                        val version = version.definition["prefer"] as? String
+                            ?: version.definition["strictly"] as? String
+                            ?: version.definition["require"] as? String
+                        if (version != null && !version.contains("+") && !version.contains("[")) {
+                            put(Dependency("${plugin.id}:${plugin.id}.gradle.plugin"), version)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        }
+
+        configureConfiguration(currentLibraryConfiguration) { }
+        configureConfiguration(currentPluginConfiguration) { }
+        val acceptedLibraryVersions = mutableMapOf<String, String>()
+        val acceptedPluginVersions = mutableMapOf<String, String>()
+        val selector: (ComponentSelection) -> Unit = { selection ->
+            val dependency = Dependency(selection.candidate.moduleIdentifier)
+            val currentVersion = currentVersions[dependency]
+            val accepted = moduleVersionSelector.select(
+                ModuleVersionCandidate(selection.candidate, currentVersion ?: selection.candidate.version)
+            )
+            if (!accepted) {
+                selection.reject("${selection.candidate.version} rejected by version selector as an upgrade for version $currentVersion")
+            } else if (currentVersion != null) {
+                val acceptedVersions = if (dependency.isPlugin) acceptedPluginVersions else acceptedLibraryVersions
+                acceptedVersions[dependency.module] = selection.candidate.version
+            }
+        }
+        configureConfiguration(libraryConfiguration, selector)
+        configureConfiguration(pluginConfiguration, selector)
+
+        resolvedCatalog.libraries.values.forEach { library ->
+            when (val version = library.version) {
+                is VersionDefinition.Simple -> {
+                    libraryConfiguration.dependencies.add(dependencyHandler.create("${library.module}:+"))
+                    currentLibraryConfiguration.dependencies.add(dependencyHandler.create("${library.module}:${version.version}"))
+                }
+                is VersionDefinition.Condition -> {
+                    libraryConfiguration.dependencies.add(dependencyHandler.create("${library.module}:+"))
+                    currentLibraryConfiguration.dependencies.add(dependencyHandler.create(library.module))
+                    currentLibraryConfiguration.dependencyConstraints.add(
+                        dependencyHandler.constraints.create(library.module) { configureConstraint(it, version) }
+                    )
+                }
+                else -> Unit
+            }
+        }
+        resolvedCatalog.plugins.values.forEach { plugin ->
+            when (val version = plugin.version) {
+                is VersionDefinition.Simple -> {
+                    pluginConfiguration.dependencies.add(dependencyHandler.create("${plugin.id}:${plugin.id}.gradle.plugin:+"))
+                    currentPluginConfiguration.dependencies.add(dependencyHandler.create("${plugin.id}:${plugin.id}.gradle.plugin:${version.version}"))
+                }
+                is VersionDefinition.Condition -> {
+                    pluginConfiguration.dependencies.add(dependencyHandler.create("${plugin.id}:${plugin.id}.gradle.plugin:+"))
+                    currentPluginConfiguration.dependencies.add(dependencyHandler.create("${plugin.id}:${plugin.id}.gradle.plugin"))
+                    currentPluginConfiguration.dependencyConstraints.add(
+                        dependencyHandler.constraints.create("${plugin.id}:${plugin.id}.gradle.plugin") { configureConstraint(it, version) }
+                    )
+                }
+                else -> Unit
+            }
+        }
+        return acceptedLibraryVersions to acceptedPluginVersions
+    }
+
+    internal fun resolveFromResults(
+        versionCatalog: VersionCatalog,
+        currentLibraries: ResolvedComponentResult,
+        libraries: ResolvedComponentResult,
+        currentPlugins: ResolvedComponentResult,
+        plugins: ResolvedComponentResult,
+        acceptedLibraryVersions: Map<String, String> = emptyMap(),
+        acceptedPluginVersions: Map<String, String> = emptyMap()
+    ): DependencyResolverResult {
+        val resolvedCatalog = versionCatalog.resolveVersions()
+        val currentVersions = (resolvedVersions(currentLibraries) + resolvedVersions(currentPlugins))
+            .retainVersionCatalogDependenciesOnly(resolvedCatalog)
+        val latestLibraries = acceptedLibraryVersions.mapKeys { (module, _) -> Dependency(module) }
+            .mapValues { it.value } + resolvedVersions(libraries)
+        val latestPlugins = acceptedPluginVersions.mapKeys { (module, _) -> Dependency(module) }
+            .mapValues { it.value } + resolvedVersions(plugins)
+        val unresolvedCurrentLibraries = unresolvedVersions(currentLibraries).filterKeys { it !in currentVersions }
+        val unresolvedCurrentPlugins = unresolvedVersions(currentPlugins).filterKeys { it !in currentVersions }
+        val unresolvedLibraries = unresolvedVersions(libraries).filterKeys { it !in latestLibraries }
+        val unresolvedPlugins = unresolvedVersions(plugins).filterKeys { it !in latestPlugins }
+
+        val catalog = VersionCatalog(
+            versions = emptyMap(),
+            libraries = latestLibraries.filterKeys { !it.isPlugin }.map { (module, version) ->
+                module.tomlKey to Library(module.module, VersionDefinition.Simple(version))
+            }.toMap(),
+            plugins = latestPlugins.filterKeys { it.isPlugin }.map { (module, version) ->
+                module.pluginId to Plugin(module.pluginId, VersionDefinition.Simple(version))
+            }.toMap(),
+            bundles = emptyMap()
+        )
+        val unresolvedLibraryUpdates = unresolvedLibraries.keys.mapNotNull { dependency ->
+            resolvedCatalog.libraries.values.firstOrNull { it.module == dependency.module }
+        }
+        val unresolvedPluginUpdates = unresolvedPlugins.keys.mapNotNull { dependency ->
+            resolvedCatalog.plugins.values.firstOrNull { it.id == dependency.pluginId }
+        }
+        val exceededLibraryUpdates = unresolvedCurrentLibraries.keys.mapNotNull { dependency ->
+            catalog.libraries.values.firstOrNull { it.module == dependency.module }
+        }
+        val exceededPluginUpdates = unresolvedCurrentPlugins.keys.mapNotNull { dependency ->
+            catalog.plugins.values.firstOrNull { it.id == dependency.pluginId }
+        }
+        val richLibraryUpdates = catalog.libraries.values.mapNotNull { updated ->
+            resolvedCatalog.libraries.values.firstOrNull { it.module == updated.module }
+                ?.takeIf { it.version.richVersion && (it.version as? VersionDefinition.Simple)?.version != (updated.version as? VersionDefinition.Simple)?.version }
+                ?.let { it to updated }
+        }.toMap()
+        val richPluginUpdates = catalog.plugins.values.mapNotNull { updated ->
+            resolvedCatalog.plugins.values.firstOrNull { it.id == updated.id }
+                ?.takeIf { it.version.richVersion && (it.version as? VersionDefinition.Simple)?.version != (updated.version as? VersionDefinition.Simple)?.version }
+                ?.let { it to updated }
+        }.toMap()
+
+        return DependencyResolverResult(
+            versionCatalog = catalog.copy(
+                libraries = catalog.libraries.filterValues { updated -> exceededLibraryUpdates.none { it.module == updated.module } && richLibraryUpdates.keys.none { it.module == updated.module } },
+                plugins = catalog.plugins.filterValues { updated -> exceededPluginUpdates.none { it.id == updated.id } && richPluginUpdates.keys.none { it.id == updated.id } }
+            ),
+            exceeded = DependencyResolverResult.DependencyCollection(exceededLibraryUpdates, exceededPluginUpdates),
+            unresolved = DependencyResolverResult.DependencyCollection(unresolvedLibraryUpdates, unresolvedPluginUpdates),
+            richVersions = DependencyResolverResult.DependencyCollection(richLibraryUpdates.values, richPluginUpdates.values)
+        )
+    }
+
+    private fun resolvedVersions(root: ResolvedComponentResult): Map<Dependency, String> =
+        root.dependencies.filterIsInstance<ResolvedDependencyResult>().mapNotNull { dependency ->
+            val id = dependency.selected.id as? ModuleComponentIdentifier ?: return@mapNotNull null
+            Dependency(id) to id.version
+        }.toMap()
+
+    private fun unresolvedVersions(root: ResolvedComponentResult): Map<Dependency, String?> =
+        root.dependencies.filterIsInstance<UnresolvedDependencyResult>().mapNotNull { dependency ->
+            val selector = dependency.attempted as? org.gradle.api.artifacts.component.ModuleComponentSelector
+                ?: return@mapNotNull null
+            Dependency(selector.group, selector.module) to selector.version
+        }.toMap()
+
     internal fun resolveFromCatalog(
         currentLibraryConfiguration: Configuration,
         libraryConfiguration: Configuration,
@@ -333,7 +511,6 @@ internal class DependencyResolver {
     ) {
         configuration.isTransitive = false
         configuration.isCanBeResolved = true
-        configuration.isVisible = false
         configuration.isCanBeConsumed = false
         configuration.resolutionStrategy.componentSelection { rules ->
             rules.all {
@@ -345,7 +522,9 @@ internal class DependencyResolver {
 }
 
 private data class Dependency(val group: String, val name: String) {
+    constructor(module: String) : this(module.substringBefore(':'), module.substringAfter(':'))
     constructor(moduleIdentifier: ModuleIdentifier) : this(moduleIdentifier.group, moduleIdentifier.name)
+    constructor(moduleIdentifier: ModuleComponentIdentifier) : this(moduleIdentifier.group, moduleIdentifier.module)
     constructor(moduleIdentifier: ModuleVersionIdentifier) : this(moduleIdentifier.group, moduleIdentifier.name)
     constructor(dependency: ResolvedDependency) : this(dependency.module.id.group, dependency.module.id.name)
     constructor(dependency: UnresolvedDependency) : this(
