@@ -429,22 +429,7 @@ versionCatalogUpdate {
 
 ## Snapshot versions
 
-Snapshots are published to the Maven Central Portal snapshots repository at `https://central.sonatype.com/repository/maven-snapshots/`. Add it to `pluginManagement` in your `settings.gradle[.kts]` file:
-
-```kotlin
-pluginManagement {
-    repositories {
-        gradlePluginPortal()
-        mavenCentral()
-        maven {
-            url = uri("https://central.sonatype.com/repository/maven-snapshots/")
-            mavenContent {
-                snapshotsOnly()
-            }
-        }
-    }
-}
-```
+Snapshots are published to the Maven Central Portal snapshots repository at `https://central.sonatype.com/repository/maven-snapshots/`.
 
 
 ## Known issues and limitations
