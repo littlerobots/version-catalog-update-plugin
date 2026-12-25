@@ -1,4 +1,8 @@
 # Changelog
+Version 1.1.3
+-------------
+* Fix Gradle 10 deprecation warning by not accessing `project` in the task, moving resolution to the configuration phase. Thanks to @bradio-dev for the PR. ([#192](https://github.com/littlerobots/version-catalog-update-plugin/issues/192))
+
 Version 1.1.2
 -------------
 * Added a setting to disable the version grouping ([#199](https://github.com/littlerobots/version-catalog-update-plugin/issues/199))

@@ -29,11 +29,12 @@ import nl.littlerobots.vcu.model.sortKeys
 import nl.littlerobots.vcu.model.updateFrom
 import nl.littlerobots.vcu.plugin.resolver.DependencyResolver
 import nl.littlerobots.vcu.plugin.resolver.DependencyResolverResult
-import nl.littlerobots.vcu.plugin.resolver.ModuleVersionSelector
 import org.gradle.api.DefaultTask
 import org.gradle.api.GradleException
 import org.gradle.api.artifacts.ModuleIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
 import org.gradle.api.provider.Property
+import org.gradle.api.provider.Provider
 import org.gradle.api.provider.SetProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.Internal
@@ -87,11 +88,22 @@ abstract class VersionCatalogUpdateTask : DefaultTask() {
     abstract val groupVersionRefs: Property<Boolean>
 
     @get:Internal
-    internal abstract val versionSelector: Property<ModuleVersionSelector>
+    internal lateinit var currentLibraryResolution: Provider<ResolvedComponentResult>
 
-    fun versionSelector(filter: ModuleVersionSelector) {
-        versionSelector.set(filter)
-    }
+    @get:Internal
+    internal lateinit var libraryResolution: Provider<ResolvedComponentResult>
+
+    @get:Internal
+    internal lateinit var currentPluginResolution: Provider<ResolvedComponentResult>
+
+    @get:Internal
+    internal lateinit var pluginResolution: Provider<ResolvedComponentResult>
+
+    @get:Internal
+    internal lateinit var acceptedLibraryVersions: Provider<Map<String, String>>
+
+    @get:Internal
+    internal lateinit var acceptedPluginVersions: Provider<Map<String, String>>
 
     private val pinRefs by lazy {
         pins.orNull?.getVersionCatalogRefs() ?: emptySet()
@@ -119,19 +131,15 @@ abstract class VersionCatalogUpdateTask : DefaultTask() {
     }
 
     private fun resolveCatalog(currentCatalog: VersionCatalog): DependencyResolverResult {
-        val dependencyResolver = DependencyResolver()
-
-        val result = dependencyResolver.resolveFromCatalog(
-            project.configurations.detachedConfiguration(),
-            project.configurations.detachedConfiguration(),
-            project.buildscript.configurations.detachedConfiguration(),
-            project.buildscript.configurations.detachedConfiguration(),
-            project.dependencies,
+        return DependencyResolver().resolveFromResults(
             currentCatalog,
-            versionSelector.get()
+            currentLibraryResolution.get(),
+            libraryResolution.get(),
+            currentPluginResolution.get(),
+            pluginResolution.get(),
+            acceptedLibraryVersions.get(),
+            acceptedPluginVersions.get()
         )
-
-        return result
     }
 
     @TaskAction
