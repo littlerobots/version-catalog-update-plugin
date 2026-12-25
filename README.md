@@ -428,7 +428,9 @@ versionCatalogUpdate {
 </details>
 
 ## Snapshot versions
-For snapshots versions add the Sonatype snapshot repository `https://oss.sonatype.org/content/repositories/snapshots/`.
+
+Snapshots are published to the Maven Central Portal snapshots repository at `https://central.sonatype.com/repository/maven-snapshots/`.
+
 
 ## Known issues and limitations
 * The TOML file will be updated and formatted by this plugin; this is by design. If this is undesirable then the  [versions plugin](https://github.com/ben-manes/gradle-versions-plugin) is probably what you are looking for.
